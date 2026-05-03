@@ -274,6 +274,50 @@ test('LayersPass#shouldDrawLayer', () => {
   expect(renderStats.visibleCount, '# of rendered layers').toBe(1); // test-primitive-visible
 });
 
+test('LayersPass#layerFilter does not modify layer.props', () => {
+  const originalId = 'test-layer';
+  const originalVisible = true;
+  const originalPickable = true;
+  const originalData = [1, 2, 3];
+
+  const layer = new TestLayer({
+    id: originalId,
+    visible: originalVisible,
+    pickable: originalPickable,
+    data: originalData
+  });
+
+  const layerManager = new LayerManager(device, {});
+  const layersPass = new DrawLayersPass(device);
+  layerManager.setLayers([layer]);
+
+  // Store original props values before render
+  const originalKeysCount = Object.keys(layer.props).length;
+
+  // Render with a layerFilter that does nothing
+  layersPass.render({
+    viewports: [new Viewport({id: 'A'})],
+    layers: layerManager.getLayers(),
+    layerFilter: ({layer}) => {
+      // layerFilter should only filter, not modify
+      return layer.props.visible;
+    },
+    onViewportActive: layerManager.activateViewport,
+    onError: err => expect(err).toBeFalsy()
+  });
+
+  // Verify layer.props are unchanged
+  expect(layer.props.id, 'layer.props.id unchanged').toBe(originalId);
+  expect(layer.props.visible, 'layer.props.visible unchanged').toBe(originalVisible);
+  expect(layer.props.pickable, 'layer.props.pickable unchanged').toBe(originalPickable);
+  expect(layer.props.data, 'layer.props.data unchanged').toEqual(originalData);
+
+  // Verify no new properties were added
+  expect(Object.keys(layer.props).length, 'layer.props keys count unchanged').toBe(
+    originalKeysCount
+  );
+});
+
 test('LayersPass#viewParameters', () => {
   const drawCalls = [];
   const layers = [

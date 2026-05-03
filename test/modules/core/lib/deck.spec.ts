@@ -757,3 +757,188 @@ test('Deck#props omitted are unchanged', async () => {
     });
   });
 });
+
+test('Deck#event propagation: layer event returns true blocks Deck props and WidgetManager', async () => {
+  const deck = new Deck({
+    device,
+    width: 1,
+    height: 1,
+    viewState: {longitude: 0, latitude: 0, zoom: 12}
+  });
+
+  await waitForRender(deck);
+
+  let deckOnHoverCalled = false;
+  let widgetOnHoverCalled = false;
+
+  // Mock widgetManager.onHover
+  // @ts-expect-error testing private member
+  deck.widgetManager.onHover = () => {
+    widgetOnHoverCalled = true;
+  };
+
+  // Set up onHover callback
+  deck.setProps({
+    onHover: () => {
+      deckOnHoverCalled = true;
+    }
+  });
+
+  // Create a layer that returns true from onHover
+  const layerWithBlockingOnHover = {
+    onHover: () => true
+  };
+
+  // Create picking info with the layer
+  const pickedInfo = createPickingInfo({
+    layer: layerWithBlockingOnHover,
+    index: 0
+  });
+
+  // Test _applyHoverCallbacks - layer returns true should block Deck props and WidgetManager
+  // @ts-expect-error testing private method
+  deck._applyHoverCallbacks(
+    {
+      result: [pickedInfo],
+      emptyInfo: createPickingInfo()
+    },
+    {type: 'pointermove'}
+  );
+
+  expect(deckOnHoverCalled, 'Deck props.onHover not called when layer.onHover returns true').toBe(
+    false
+  );
+  expect(
+    widgetOnHoverCalled,
+    'widgetManager.onHover not called when layer.onHover returns true'
+  ).toBe(false);
+
+  // Reset flags
+  deckOnHoverCalled = false;
+  widgetOnHoverCalled = false;
+
+  // Create a layer that returns undefined from onHover (default behavior)
+  const layerWithNonBlockingOnHover = {
+    onHover: () => undefined
+  };
+
+  const pickedInfo2 = createPickingInfo({
+    layer: layerWithNonBlockingOnHover,
+    index: 1
+  });
+
+  // @ts-expect-error testing private method
+  deck._applyHoverCallbacks(
+    {
+      result: [pickedInfo2],
+      emptyInfo: createPickingInfo()
+    },
+    {type: 'pointermove'}
+  );
+
+  expect(
+    deckOnHoverCalled,
+    'Deck props.onHover called when layer.onHover does not return true'
+  ).toBe(true);
+  expect(
+    widgetOnHoverCalled,
+    'widgetManager.onHover called when layer.onHover does not return true'
+  ).toBe(true);
+
+  deck.finalize();
+});
+
+test('Deck#event propagation: Deck props callback does not block WidgetManager', async () => {
+  const deck = new Deck({
+    device,
+    width: 1,
+    height: 1,
+    viewState: {longitude: 0, latitude: 0, zoom: 12}
+  });
+
+  await waitForRender(deck);
+
+  let widgetOnHoverCalled = false;
+  let widgetOnEventCalled = false;
+
+  // Mock widgetManager.onHover and onEvent
+  // @ts-expect-error testing private member
+  deck.widgetManager.onHover = () => {
+    widgetOnHoverCalled = true;
+  };
+  // @ts-expect-error testing private member
+  deck.widgetManager.onEvent = () => {
+    widgetOnEventCalled = true;
+  };
+
+  // Set up onHover and onClick that return true (simulating blocking behavior)
+  deck.setProps({
+    onHover: () => true,
+    onClick: () => true
+  });
+
+  // Test hover event: layer does not return true, Deck props returns true
+  // WidgetManager should still be called
+  const pickedInfo = createPickingInfo({
+    layer: undefined,
+    index: 0
+  });
+
+  // @ts-expect-error testing private method
+  deck._applyHoverCallbacks(
+    {
+      result: [pickedInfo],
+      emptyInfo: createPickingInfo()
+    },
+    {type: 'pointermove'}
+  );
+
+  expect(
+    widgetOnHoverCalled,
+    'widgetManager.onHover called even when Deck props.onHover returns true'
+  ).toBe(true);
+
+  // Test click event
+  // @ts-expect-error testing private method
+  deck._dispatchPickingEvent(pickedInfo, {type: 'click'});
+
+  expect(
+    widgetOnEventCalled,
+    'widgetManager.onEvent called even when Deck props.onClick returns true'
+  ).toBe(true);
+
+  deck.finalize();
+});
+
+test('Deck#controlled viewState is not overridden by internal positioning logic', async () => {
+  const externalViewState = {longitude: 10, latitude: 20, zoom: 15};
+
+  const deck = new Deck({
+    device,
+    width: 1,
+    height: 1,
+    viewState: externalViewState
+  });
+
+  await waitForRender(deck);
+
+  // Simulate internal view state change (e.g., from controller)
+  // @ts-expect-error testing private method
+  deck._onViewStateChange({
+    viewId: 'default',
+    viewState: {longitude: 100, latitude: 200, zoom: 5},
+    interactionState: {}
+  });
+
+  // Verify that external viewState is still used
+  const viewports = deck.getViewports();
+  const viewport = viewports[0] as any;
+
+  // Since viewState is controlled externally, internal changes should not override it
+  // The viewport should reflect the external viewState
+  expect(viewport.longitude, 'longitude should remain from controlled viewState').toBe(10);
+  expect(viewport.latitude, 'latitude should remain from controlled viewState').toBe(20);
+  expect(viewport.zoom, 'zoom should remain from controlled viewState').toBe(15);
+
+  deck.finalize();
+});

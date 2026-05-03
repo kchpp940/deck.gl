@@ -224,3 +224,110 @@ test('LayerManager#error handling', () => {
   expect(errorArgs.length, 'onError is called').toBe(2);
   expect(errorArgs[1].layer.id, 'onError is called with correct args').toBe('crash-on-update');
 });
+
+test('LayerManager#lifecycle update: new layer initializes, matched layer updates, unmatched layer finalizes', () => {
+  const stats = {
+    initializeCalled: 0,
+    updateCalled: 0,
+    finalizeCalled: 0,
+    initializedLayers: new Set<string>(),
+    updatedLayers: new Set<string>(),
+    finalizedLayers: new Set<string>()
+  };
+
+  class TrackedLayer extends Layer {
+    initializeState() {
+      stats.initializeCalled++;
+      stats.initializedLayers.add(this.props.id);
+    }
+
+    updateState() {
+      stats.updateCalled++;
+      stats.updatedLayers.add(this.props.id);
+    }
+
+    finalizeState() {
+      stats.finalizeCalled++;
+      stats.finalizedLayers.add(this.props.id);
+    }
+  }
+
+  TrackedLayer.layerName = 'TrackedLayer';
+
+  const layerManager = new LayerManager(device);
+
+  // Step 1: Add initial layers - new layers initialize and update
+  stats.initializeCalled = 0;
+  stats.updateCalled = 0;
+  stats.finalizeCalled = 0;
+  stats.initializedLayers.clear();
+  stats.updatedLayers.clear();
+  stats.finalizedLayers.clear();
+
+  const layerA = new TrackedLayer({id: 'A'});
+  const layerB = new TrackedLayer({id: 'B'});
+
+  layerManager.setLayers([layerA, layerB]);
+
+  expect(stats.initializeCalled, 'Both new layers should initialize').toBe(2);
+  expect(stats.initializedLayers.has('A'), 'Layer A initialized').toBe(true);
+  expect(stats.initializedLayers.has('B'), 'Layer B initialized').toBe(true);
+  expect(stats.updateCalled, 'New layers also call updateState').toBe(2);
+  expect(stats.finalizeCalled, 'No finalizations').toBe(0);
+
+  // Step 2: Update with same IDs but no prop changes - should not update
+  stats.initializeCalled = 0;
+  stats.updateCalled = 0;
+  stats.finalizeCalled = 0;
+  stats.initializedLayers.clear();
+  stats.updatedLayers.clear();
+  stats.finalizedLayers.clear();
+
+  const layerA2 = new TrackedLayer({id: 'A'});
+  const layerB2 = new TrackedLayer({id: 'B'});
+
+  layerManager.setLayers([layerA2, layerB2]);
+
+  expect(stats.initializeCalled, 'No new initializations for matched layers').toBe(0);
+  expect(stats.updateCalled, 'No updates when props unchanged').toBe(0);
+  expect(stats.finalizeCalled, 'No finalizations').toBe(0);
+
+  // Step 3: Remove layer B - should finalize, layer A unchanged
+  stats.initializeCalled = 0;
+  stats.updateCalled = 0;
+  stats.finalizeCalled = 0;
+  stats.initializedLayers.clear();
+  stats.updatedLayers.clear();
+  stats.finalizedLayers.clear();
+
+  const layerA3 = new TrackedLayer({id: 'A'});
+
+  layerManager.setLayers([layerA3]);
+
+  expect(stats.initializeCalled, 'No new initializations').toBe(0);
+  expect(stats.updateCalled, 'No updates when props unchanged').toBe(0);
+  expect(stats.finalizeCalled, 'Layer B should finalize').toBe(1);
+  expect(stats.finalizedLayers.has('B'), 'Layer B finalized').toBe(true);
+
+  // Step 4: Add layer C with a different prop - layer C initializes, layer A updates due to prop change
+  stats.initializeCalled = 0;
+  stats.updateCalled = 0;
+  stats.finalizeCalled = 0;
+  stats.initializedLayers.clear();
+  stats.updatedLayers.clear();
+  stats.finalizedLayers.clear();
+
+  const layerA4 = new TrackedLayer({id: 'A', opacity: 0.5});
+  const layerC = new TrackedLayer({id: 'C'});
+
+  layerManager.setLayers([layerA4, layerC]);
+
+  expect(stats.initializeCalled, 'Layer C should initialize').toBe(1);
+  expect(stats.initializedLayers.has('C'), 'Layer C initialized').toBe(true);
+  expect(stats.updateCalled, 'Layer A should update (prop changed)').toBe(2);
+  expect(stats.updatedLayers.has('A'), 'Layer A updated').toBe(true);
+  expect(stats.updatedLayers.has('C'), 'Layer C also updates after init').toBe(true);
+  expect(stats.finalizeCalled, 'No finalizations').toBe(0);
+
+  layerManager.finalize();
+});

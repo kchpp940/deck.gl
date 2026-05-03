@@ -252,6 +252,14 @@ export default class LayerManager {
     layer.raiseError(error, `${stage} of ${layer}`);
   }
 
+  private _shouldInitializeLayer(oldLayer: Layer | null | undefined): boolean {
+    return oldLayer === undefined || oldLayer === null;
+  }
+
+  private _shouldUpdateLayer(oldLayer: Layer | null | undefined): oldLayer is Layer {
+    return oldLayer !== undefined && oldLayer !== null;
+  }
+
   // TODO - mark layers with exceptions as bad and remove from rendering cycle?
   /** Match all layers, checking for caught errors
     to avoid having an exception in one layer disrupt other layers */
@@ -322,7 +330,7 @@ export default class LayerManager {
           newLayer.validateProps();
         }
 
-        if (!oldLayer) {
+        if (this._shouldInitializeLayer(oldLayer)) {
           this._initializeLayer(newLayer);
         } else {
           this._transferLayerState(oldLayer, newLayer);

@@ -376,3 +376,147 @@ test('CompositeLayer#onViewportChange', () => {
 
   testLayer({Layer: CompLayer, testCases, onError: err => expect(err).toBeFalsy()});
 });
+
+test('CompositeLayer#filterSubLayer does not affect sublayer lifecycle', () => {
+  let subLayerCreateCount = 0;
+  let subLayerInitializeCount = 0;
+  let subLayerUpdateCount = 0;
+
+  class TrackedTestLayer extends TestLayer {
+    constructor(...args: any[]) {
+      super(...args);
+      subLayerCreateCount++;
+    }
+
+    initializeState(...args: any[]) {
+      super.initializeState(...args);
+      subLayerInitializeCount++;
+    }
+
+    updateState(...args: any[]) {
+      super.updateState(...args);
+      subLayerUpdateCount++;
+    }
+  }
+
+  TrackedTestLayer.layerName = 'TrackedTestLayer';
+
+  class FilteringCompositeLayer extends CompositeLayer {
+    renderLayers() {
+      return [
+        new TrackedTestLayer(
+          this.getSubLayerProps({
+            id: 'sublayer'
+          })
+        )
+      ];
+    }
+
+    filterSubLayer(): boolean {
+      return false;
+    }
+  }
+
+  FilteringCompositeLayer.layerName = 'FilteringCompositeLayer';
+
+  const layerManager = new LayerManager(device);
+  const compositeLayer = new FilteringCompositeLayer({
+    id: 'composite-layer'
+  });
+
+  expect(subLayerCreateCount, 'sublayer not created yet').toBe(0);
+  expect(subLayerInitializeCount, 'sublayer not initialized yet').toBe(0);
+
+  layerManager.setLayers([compositeLayer]);
+
+  expect(subLayerCreateCount, 'sublayer is created').toBe(1);
+  expect(subLayerInitializeCount, 'sublayer is initialized').toBe(1);
+
+  const subLayers = compositeLayer.getSubLayers();
+  expect(subLayers.length, 'sublayer exists in getSubLayers()').toBe(1);
+  expect(subLayers[0].state, 'sublayer has state').toBeTruthy();
+
+  const allLayers = layerManager.getLayers();
+  const subLayerFound = allLayers.find(l => l.id === 'composite-layer-sublayer');
+  expect(subLayerFound, 'sublayer is in LayerManager.layers').toBeTruthy();
+
+  layerManager.updateLayers();
+  expect(subLayerUpdateCount >= 1, 'sublayer update is called').toBeTruthy();
+
+  layerManager.finalize();
+});
+
+test('CompositeLayer#filterSubLayer only affects rendering not lifecycle', () => {
+  class AlwaysFilteredCompositeLayer extends CompositeLayer {
+    renderLayers() {
+      return [
+        new TestLayer(
+          this.getSubLayerProps({
+            id: 'filtered-sublayer'
+          })
+        )
+      ];
+    }
+
+    filterSubLayer(): boolean {
+      return false;
+    }
+  }
+
+  AlwaysFilteredCompositeLayer.layerName = 'AlwaysFilteredCompositeLayer';
+
+  class NeverFilteredCompositeLayer extends CompositeLayer {
+    renderLayers() {
+      return [
+        new TestLayer(
+          this.getSubLayerProps({
+            id: 'unfiltered-sublayer'
+          })
+        )
+      ];
+    }
+
+    filterSubLayer(): boolean {
+      return true;
+    }
+  }
+
+  NeverFilteredCompositeLayer.layerName = 'NeverFilteredCompositeLayer';
+
+  const layerManager = new LayerManager(device);
+
+  const filteredLayer = new AlwaysFilteredCompositeLayer({
+    id: 'filtered-composite'
+  });
+
+  const unfilteredLayer = new NeverFilteredCompositeLayer({
+    id: 'unfiltered-composite'
+  });
+
+  layerManager.setLayers([filteredLayer, unfilteredLayer]);
+
+  const filteredSubLayers = filteredLayer.getSubLayers();
+  const unfilteredSubLayers = unfilteredLayer.getSubLayers();
+
+  expect(filteredSubLayers.length, 'filtered composite still has sublayers').toBe(1);
+  expect(unfilteredSubLayers.length, 'unfiltered composite has sublayers').toBe(1);
+
+  const filteredSubLayer = filteredSubLayers[0];
+  const unfilteredSubLayer = unfilteredSubLayers[0];
+
+  expect(filteredSubLayer.state, 'filtered sublayer has state').toBeTruthy();
+  expect(unfilteredSubLayer.state, 'unfiltered sublayer has state').toBeTruthy();
+
+  const allLayers = layerManager.getLayers();
+  const filteredSubLayerFound = allLayers.find(
+    l => l.id === 'filtered-composite-filtered-sublayer'
+  );
+  const unfilteredSubLayerFound = allLayers.find(
+    l => l.id === 'unfiltered-composite-unfiltered-sublayer'
+  );
+
+  expect(filteredSubLayerFound, 'filtered sublayer is in LayerManager').toBeTruthy();
+  expect(unfilteredSubLayerFound, 'unfiltered sublayer is in LayerManager').toBeTruthy();
+
+  layerManager.finalize();
+});

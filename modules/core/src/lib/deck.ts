@@ -836,6 +836,10 @@ export default class Deck<ViewsT extends ViewOrViews = null> {
     return layers.some(layer => layer.props.pickable === '3d');
   }
 
+  private _isViewStateControlled(): boolean {
+    return this.props.viewState !== undefined;
+  }
+
   private _getPointPickOptions(
     x: number,
     y: number,
@@ -886,13 +890,15 @@ export default class Deck<ViewsT extends ViewOrViews = null> {
     this.cursorState.isHovering = result.length > 0;
 
     let pickedInfo = emptyInfo;
-    let handled = false;
+    let layerHandled = false;
     for (const info of result) {
       pickedInfo = info;
-      handled = info.layer?.onHover(info, event) || handled;
+      layerHandled = info.layer?.onHover(info, event) || layerHandled;
     }
-    if (!handled) {
+    if (!layerHandled) {
       this.props.onHover?.(pickedInfo, event);
+    }
+    if (!layerHandled) {
       this.widgetManager.onHover(pickedInfo, event);
     }
   }
@@ -910,13 +916,15 @@ export default class Deck<ViewsT extends ViewOrViews = null> {
     const {layer} = info;
     const layerHandler = layer && (layer[eventHandlerProp] || layer.props[eventHandlerProp]);
     const rootHandler = this.props[eventHandlerProp];
-    let handled = false;
+    let layerHandled = false;
 
     if (layerHandler) {
-      handled = layerHandler.call(layer, info, event);
+      layerHandled = layerHandler.call(layer, info, event);
     }
-    if (!handled) {
+    if (!layerHandled) {
       rootHandler?.(info, event);
+    }
+    if (!layerHandled) {
       this.widgetManager.onEvent(info, event);
     }
   }
@@ -1478,8 +1486,8 @@ export default class Deck<ViewsT extends ViewOrViews = null> {
     // If initialViewState was set on creation, auto track position
     if (this.viewState) {
       this.viewState = {...this.viewState, [params.viewId]: viewState};
-      if (!this.props.viewState) {
-        // Apply internal view state
+      if (!this._isViewStateControlled()) {
+        // Apply internal view state (only for uncontrolled mode)
         if (this.viewManager) {
           this.viewManager.setProps({viewState: this.viewState});
         }

@@ -130,6 +130,66 @@ test('WidgetManager#finalize', () => {
   expect(widgetA.isVisible, 'widget.onRemove is called').toBeFalsy();
 });
 
+test('WidgetManager#widget removal cleans up lifecycle state', () => {
+  const container = document.createElement('div');
+  const deckInstance = {...mockDeckInstance, id: 'test-deck'};
+  const widgetManager = new WidgetManager({deck: deckInstance, parentElement: container});
+
+  const widgetA = new TestWidget({id: 'A'});
+  widgetManager.setProps({widgets: [widgetA]});
+
+  expect(widgetA.widgetManager, 'widget.widgetManager is set').toBe(widgetManager);
+  expect(widgetA.deck, 'widget.deck is set').toBe(deckInstance);
+  expect(widgetA.rootElement, 'widget.rootElement is set').toBeTruthy();
+  expect(widgetA.isVisible, 'widget.isVisible is true').toBe(true);
+
+  widgetManager.setProps({widgets: []});
+
+  expect(widgetA.widgetManager, 'widget.widgetManager is cleared').toBe(undefined);
+  expect(widgetA.deck, 'widget.deck is cleared').toBe(undefined);
+  expect(widgetA.rootElement, 'widget.rootElement is cleared').toBeFalsy();
+  expect(widgetA.isVisible, 'widget.isVisible is false').toBe(false);
+
+  widgetManager.finalize();
+});
+
+test('WidgetManager#widget removal during setProps cleans up lifecycle state', () => {
+  const container = document.createElement('div');
+  const deckInstance = {...mockDeckInstance, id: 'test-deck-2'};
+  const widgetManager = new WidgetManager({deck: deckInstance, parentElement: container});
+
+  const widgetA = new TestWidget({id: 'A'});
+  const widgetB = new TestWidget({id: 'B', viewId: 'map'});
+  widgetManager.setProps({widgets: [widgetA, widgetB]});
+
+  expect(widgetA.widgetManager, 'widgetA.widgetManager is set').toBe(widgetManager);
+  expect(widgetA.deck, 'widgetA.deck is set').toBe(deckInstance);
+  expect(widgetA.rootElement, 'widgetA.rootElement is set').toBeTruthy();
+
+  expect(widgetB.widgetManager, 'widgetB.widgetManager is set').toBe(widgetManager);
+  expect(widgetB.deck, 'widgetB.deck is set').toBe(deckInstance);
+  expect(widgetB.rootElement, 'widgetB.rootElement is set').toBeTruthy();
+
+  widgetManager.setProps({widgets: [widgetB]});
+
+  expect(widgetA.widgetManager, 'widgetA.widgetManager is cleared').toBe(undefined);
+  expect(widgetA.deck, 'widgetA.deck is cleared').toBe(undefined);
+  expect(widgetA.rootElement, 'widgetA.rootElement is cleared').toBeFalsy();
+  expect(widgetA.isVisible, 'widgetA.isVisible is false').toBe(false);
+
+  expect(widgetB.widgetManager, 'widgetB.widgetManager is still set').toBe(widgetManager);
+  expect(widgetB.deck, 'widgetB.deck is still set').toBe(deckInstance);
+  expect(widgetB.rootElement, 'widgetB.rootElement is still set').toBeTruthy();
+  expect(widgetB.isVisible, 'widgetB.isVisible is still true').toBe(true);
+
+  widgetManager.finalize();
+
+  expect(widgetB.widgetManager, 'widgetB.widgetManager is cleared after finalize').toBe(undefined);
+  expect(widgetB.deck, 'widgetB.deck is cleared after finalize').toBe(undefined);
+  expect(widgetB.rootElement, 'widgetB.rootElement is cleared after finalize').toBeFalsy();
+  expect(widgetB.isVisible, 'widgetB.isVisible is false after finalize').toBe(false);
+});
+
 test('WidgetManager#onRedraw#without viewId', () => {
   const parentElement = document.createElement('div');
   const widgetManager = new WidgetManager({deck: mockDeckInstance, parentElement});

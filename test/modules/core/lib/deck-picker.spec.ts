@@ -147,3 +147,113 @@ test('DeckPicker#pick async empty', async () => {
   layerManager.finalize();
   deckPicker.finalize();
 });
+
+test('DeckPicker#layerFilter is applied during picking', () => {
+  const deckPicker = new DeckPicker(device);
+  const view = new MapView();
+  const viewport = view.makeViewport({
+    width: 100,
+    height: 100,
+    viewState: {longitude: 0, latitude: 0, zoom: 1}
+  });
+  const layerManager = new LayerManager(device, {viewport});
+
+  const layer1 = new ScatterplotLayer({
+    id: 'layer-1',
+    data: [{position: [0, 0]}],
+    radiusMinPixels: 100,
+    pickable: true
+  });
+
+  const layer2 = new ScatterplotLayer({
+    id: 'layer-2',
+    data: [{position: [0, 0]}],
+    radiusMinPixels: 100,
+    pickable: true
+  });
+
+  layerManager.setLayers([layer1, layer2]);
+
+  const opts = {
+    layers: [layer1, layer2],
+    views: [view],
+    viewports: [viewport],
+    effects: [],
+    onViewportActive: layerManager.activateViewport,
+    x: 1,
+    y: 1
+  };
+
+  deckPicker.setProps({layerFilter: () => false});
+  let output = deckPicker.pickObject(opts);
+  expect(output.result, 'No layer is picked when layerFilter returns false').toEqual([]);
+
+  deckPicker.setProps({layerFilter: ({layer}) => layer.id === 'layer-1'});
+  output = deckPicker.pickObject(opts);
+  expect(output.result.length, 'Only layer-1 is picked').toBe(1);
+  if (output.result[0]) {
+    expect(output.result[0].layer!.id, 'Picked layer is layer-1').toBe('layer-1');
+  }
+
+  deckPicker.setProps({layerFilter: ({layer}) => layer.id === 'layer-2'});
+  output = deckPicker.pickObject(opts);
+  expect(output.result.length, 'Only layer-2 is picked').toBe(1);
+  if (output.result[0]) {
+    expect(output.result[0].layer!.id, 'Picked layer is layer-2').toBe('layer-2');
+  }
+
+  deckPicker.setProps({layerFilter: undefined});
+  output = deckPicker.pickObject(opts);
+  expect(output.result.length >= 1, 'Both layers can be picked without filter').toBeTruthy();
+
+  layerManager.finalize();
+  deckPicker.finalize();
+});
+
+test('DeckPicker#layerFilter does not modify layer.props', () => {
+  const deckPicker = new DeckPicker(device);
+  const view = new MapView();
+  const viewport = view.makeViewport({
+    width: 100,
+    height: 100,
+    viewState: {longitude: 0, latitude: 0, zoom: 1}
+  });
+  const layerManager = new LayerManager(device, {viewport});
+
+  const layer = new ScatterplotLayer({
+    id: 'test-layer',
+    data: [{position: [0, 0]}],
+    radiusMinPixels: 100,
+    pickable: true,
+    visible: true
+  });
+
+  layerManager.setLayers([layer]);
+
+  const originalProps = {...layer.props};
+  const originalKeysCount = Object.keys(layer.props).length;
+
+  const opts = {
+    layers: [layer],
+    views: [view],
+    viewports: [viewport],
+    effects: [],
+    onViewportActive: layerManager.activateViewport,
+    x: 1,
+    y: 1
+  };
+
+  deckPicker.setProps({layerFilter: ({layer}) => layer.props.visible});
+
+  deckPicker.pickObject(opts);
+
+  expect(layer.props.id, 'layer.props.id unchanged').toBe(originalProps.id);
+  expect(layer.props.visible, 'layer.props.visible unchanged').toBe(originalProps.visible);
+  expect(layer.props.pickable, 'layer.props.pickable unchanged').toBe(originalProps.pickable);
+  expect(Object.keys(layer.props).length, 'layer.props keys count unchanged').toBe(
+    originalKeysCount
+  );
+
+  layerManager.finalize();
+  deckPicker.finalize();
+});
