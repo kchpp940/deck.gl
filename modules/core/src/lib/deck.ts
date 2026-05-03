@@ -893,7 +893,10 @@ export default class Deck<ViewsT extends ViewOrViews = null> {
     let layerHandled = false;
     for (const info of result) {
       pickedInfo = info;
-      layerHandled = info.layer?.onHover(info, event) || layerHandled;
+      const layerOnHover = info.layer && (info.layer.onHover || info.layer.props.onHover);
+      if (layerOnHover) {
+        layerHandled = layerOnHover.call(info.layer, info, event) || layerHandled;
+      }
     }
     if (!layerHandled) {
       this.props.onHover?.(pickedInfo, event);

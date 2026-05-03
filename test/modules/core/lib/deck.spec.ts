@@ -942,3 +942,158 @@ test('Deck#controlled viewState is not overridden by internal positioning logic'
 
   deck.finalize();
 });
+
+test('Deck#event propagation: layer.props.onHover returns true blocks Deck props and WidgetManager', async () => {
+  const deck = new Deck({
+    device,
+    width: 1,
+    height: 1,
+    viewState: {longitude: 0, latitude: 0, zoom: 12}
+  });
+
+  await waitForRender(deck);
+
+  let deckOnHoverCalled = false;
+  let widgetOnHoverCalled = false;
+
+  // Mock widgetManager.onHover
+  // @ts-expect-error testing private member
+  deck.widgetManager.onHover = () => {
+    widgetOnHoverCalled = true;
+  };
+
+  // Set up onHover callback
+  deck.setProps({
+    onHover: () => {
+      deckOnHoverCalled = true;
+    }
+  });
+
+  // Create a layer that has onHover in props (simulating actual usage)
+  // In real usage, users pass onHover through props, which is stored in layer.props.onHover
+  const layerWithBlockingOnHover = {
+    props: {
+      onHover: () => true
+    }
+  };
+
+  // Create picking info with the layer
+  const pickedInfo = createPickingInfo({
+    layer: layerWithBlockingOnHover,
+    index: 0
+  });
+
+  // Test _applyHoverCallbacks - layer.props.onHover returns true should block Deck props and WidgetManager
+  // @ts-expect-error testing private method
+  deck._applyHoverCallbacks(
+    {
+      result: [pickedInfo],
+      emptyInfo: createPickingInfo()
+    },
+    {type: 'pointermove'}
+  );
+
+  expect(deckOnHoverCalled, 'Deck props.onHover not called when layer.props.onHover returns true').toBe(
+    false
+  );
+  expect(
+    widgetOnHoverCalled,
+    'widgetManager.onHover not called when layer.props.onHover returns true'
+  ).toBe(false);
+
+  // Reset flags
+  deckOnHoverCalled = false;
+  widgetOnHoverCalled = false;
+
+  // Create a layer that has onHover in props returning undefined (default behavior)
+  const layerWithNonBlockingOnHover = {
+    props: {
+      onHover: () => undefined
+    }
+  };
+
+  const pickedInfo2 = createPickingInfo({
+    layer: layerWithNonBlockingOnHover,
+    index: 1
+  });
+
+  // @ts-expect-error testing private method
+  deck._applyHoverCallbacks(
+    {
+      result: [pickedInfo2],
+      emptyInfo: createPickingInfo()
+    },
+    {type: 'pointermove'}
+  );
+
+  expect(
+    deckOnHoverCalled,
+    'Deck props.onHover called when layer.props.onHover does not return true'
+  ).toBe(true);
+  expect(
+    widgetOnHoverCalled,
+    'widgetManager.onHover called when layer.props.onHover does not return true'
+  ).toBe(true);
+
+  deck.finalize();
+});
+
+test('Deck#event propagation: layer.onHover takes precedence over layer.props.onHover', async () => {
+  const deck = new Deck({
+    device,
+    width: 1,
+    height: 1,
+    viewState: {longitude: 0, latitude: 0, zoom: 12}
+  });
+
+  await waitForRender(deck);
+
+  let deckOnHoverCalled = false;
+
+  // Set up onHover callback
+  deck.setProps({
+    onHover: () => {
+      deckOnHoverCalled = true;
+    }
+  });
+
+  // Create a layer that has both layer.onHover and layer.props.onHover
+  // layer.onHover should take precedence
+  let layerOnHoverCalled = false;
+  let layerPropsOnHoverCalled = false;
+
+  const layerWithBothOnHover = {
+    onHover: () => {
+      layerOnHoverCalled = true;
+      return true;
+    },
+    props: {
+      onHover: () => {
+        layerPropsOnHoverCalled = true;
+        return false;
+      }
+    }
+  };
+
+  const pickedInfo = createPickingInfo({
+    layer: layerWithBothOnHover,
+    index: 0
+  });
+
+  // @ts-expect-error testing private method
+  deck._applyHoverCallbacks(
+    {
+      result: [pickedInfo],
+      emptyInfo: createPickingInfo()
+    },
+    {type: 'pointermove'}
+  );
+
+  expect(layerOnHoverCalled, 'layer.onHover should be called').toBe(true);
+  expect(layerPropsOnHoverCalled, 'layer.props.onHover should not be called when layer.onHover exists').toBe(
+    false
+  );
+  expect(deckOnHoverCalled, 'Deck props.onHover should be blocked by layer.onHover returning true').toBe(false);
+
+  deck.finalize();
+});
